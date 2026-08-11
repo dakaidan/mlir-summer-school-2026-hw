@@ -28,8 +28,21 @@ struct ListLowerFromElementsPass
     : public impl::ListLowerFromElementsBase<ListLowerFromElementsPass> {
 
   void runOnOperation() override {
-    getOperation()->emitError("exercise 1 not implemented");
-    signalPassFailure();
+      SmallVector<FromElementsOp> ops;
+      getOperation()->walk([&](FromElementsOp op) { ops.push_back(op); });
+
+      for (FromElementsOp op : ops) {
+        OpBuilder builder(op);
+        const Location loc = op.getLoc();
+        const Type listType = op.getResult().getType();
+
+        Value current = EmptyOp::create(builder, loc, listType).getResult();
+        for (const Value arg : op.getOperands()) {
+            current = PushBackOp::create(builder, loc, current, arg).getResult();
+        }
+        op.replaceAllUsesWith(current);
+        op.erase();
+      }
   }
 };
 
