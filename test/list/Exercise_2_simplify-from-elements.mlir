@@ -1,4 +1,4 @@
-// RUN: tutorial-opt %s -split-input-file -list-simplify | FileCheck %s
+// RUN: tutorial-opt %s -split-input-file -list-simplify -canonicalize | FileCheck %s
 
 // Every element is appended with a `list.push_back`, from the front of the list
 // to its back.

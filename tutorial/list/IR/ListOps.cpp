@@ -6,6 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include <mlir/IR/IRMapping.h>
+#include <mlir/IR/PatternMatch.h>
+
 #include "list/IR/List.h"
 
 #include "mlir/IR/Builders.h"
@@ -107,6 +110,92 @@ LogicalResult MapOp::verifyRegions() {
            << resultElementType << ")";
 
   return success();
+}
+
+
+
+/// Merge a `list.map` whose operand is produced by another `list.map` into a
+/// single `list.map` that applies both computations to every element:
+///
+/// ```mlir
+/// %0 = list.map %x with (%a: i32) -> i32 { ... list.yield %p : i32 }
+/// %1 = list.map %0 with (%b: i32) -> i64 { ... list.yield %c : i64 }
+/// ```
+///
+/// becomes:
+///
+/// ```mlir
+/// %1 = list.map %x with (%a: i32) -> i64 {
+///   ...              // computes %p from %a
+///   ...              // computes %c from %p
+///   list.yield %c : i64
+/// }
+/// ```
+struct MergeConsecutiveMaps : OpRewritePattern<MapOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(MapOp mapOp,
+                                PatternRewriter &rewriter) const override {
+    auto producer = mapOp.getInput().getDefiningOp<MapOp>();
+    if (!producer)
+      return rewriter.notifyMatchFailure(mapOp, "operand is not a list.map");
+    if (!isMemoryEffectFree(producer))
+      return rewriter.notifyMatchFailure(producer,
+                                         "producer has side effects");
+
+    // The merged operation maps over the producer's operand and yields the
+    // element type that `mapOp` yields.
+    auto elementType =
+        cast<ListType>(mapOp.getResult().getType()).getElementType();
+    auto mergedOp = MapOp::create(rewriter, mapOp.getLoc(), producer.getInput(),
+                                  elementType);
+    Block &mergedBody = mergedOp.getBodyBlock();
+
+    // Clone the producer's body so it can remain if it still has other users.
+    // If it becomes unused, DCE removes it.
+    Block &producerBody = producer.getBodyBlock();
+    auto producerYield = cast<YieldOp>(producerBody.getTerminator());
+    IRMapping mapping;
+    mapping.map(producerBody.getArgument(0), mergedBody.getArgument(0));
+    rewriter.setInsertionPointToEnd(&mergedBody);
+    for (Operation &op : producerBody.without_terminator())
+      rewriter.clone(op, mapping);
+    Value producerElement = mapping.lookupOrDefault(producerYield.getYielded());
+
+    // Append the body of `mapOp`, which consumes the element that the
+    // producer's body computes.
+    rewriter.inlineBlockBefore(&mapOp.getBodyBlock(), &mergedBody,
+                               mergedBody.end(), producerElement);
+
+    rewriter.replaceOp(mapOp, mergedOp.getResult());
+    return success();
+  }
+};
+
+void MapOp::getCanonicalizationPatterns(RewritePatternSet &results, MLIRContext *context) {
+  results.add<MergeConsecutiveMaps>(context);
+}
+
+//===----------------------------------------------------------------------===//
+// FromElements
+//===----------------------------------------------------------------------===//
+
+/// Build a list without any element with `list.empty`.
+struct ReplaceEmptyFromElements : OpRewritePattern<FromElementsOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(FromElementsOp op,
+                                PatternRewriter &rewriter) const override {
+    if (!op.getElements().empty())
+      return rewriter.notifyMatchFailure(op, "list has elements");
+
+    rewriter.replaceOpWithNewOp<EmptyOp>(op, op.getResult().getType());
+    return success();
+  }
+};
+
+void FromElementsOp::getCanonicalizationPatterns(RewritePatternSet &results, MLIRContext *context) {
+  results.add<ReplaceEmptyFromElements>(context);
 }
 
 //===----------------------------------------------------------------------===//

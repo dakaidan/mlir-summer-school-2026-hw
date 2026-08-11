@@ -94,6 +94,8 @@ def List_FromElementsOp : List_Op<"from_elements",
 
   let assemblyFormat =
       "$elements attr-dict `:` functional-type($elements, $result)";
+
+  let hasCanonicalizer = 1;
 }
 
 // NoMemoryEffect rather than Pure: the op is undefined if the result count
@@ -217,6 +219,8 @@ def List_MapOp : List_Op<"map",
     /// Returns the single block of the body region.
     ::mlir::Block &getBodyBlock() { return getBody().front(); }
   }];
+
+  let hasCanonicalizer = 1;
 }
 
 // NoMemoryEffect rather than Pure: undefined on an empty list, so not always
