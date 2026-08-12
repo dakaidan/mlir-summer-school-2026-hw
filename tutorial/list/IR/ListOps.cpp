@@ -37,19 +37,55 @@ std::optional<int64_t> EmptyOp::getStaticLength() { return 0; }
 //===----------------------------------------------------------------------===//
 
 OpFoldResult LengthOp::fold(FoldAdaptor adaptor) {
-  // TODO: Query the input's defining operation through
-  // ListLengthOpInterface. If it reports a length, return an IntegerAttr of
-  // the result type. A block argument or unknown length must not be folded.
+  if (auto static_input = getInput().getDefiningOp<ListLengthOpInterface>()) {
+    if (const auto length = static_input.getStaticLength(); length.has_value()) {
+      return IntegerAttr::get(getType(), *length);
+    }
+  }
   return {};
 }
 
-// TODO: Implement getStaticLength() for FromElementsOp, MapOp, PushBackOp and
-// ReverseOp after attaching ListLengthOpInterface to each operation in
-// ListOps.td.
+std::optional<int64_t> FromElementsOp::getStaticLength() {
+  return getElements().size();
+}
 
-// Exercise 2 TODO: After attaching ListLengthOpInterface to RangeOp, implement
-// RangeOp::getStaticLength(). Query both bounds through ConstantIntOpInterface.
-// A list.range is half-open and has length max(upper - lower, 0).
+std::optional<int64_t> MapOp::getStaticLength() {
+  if (auto input = getInput().getDefiningOp<ListLengthOpInterface>()) {
+    return input.getStaticLength();
+  }
+  return std::nullopt;
+}
+
+std::optional<int64_t> ReverseOp::getStaticLength() {
+  if (auto input = getInput().getDefiningOp<ListLengthOpInterface>()) {
+    return input.getStaticLength();
+  }
+  return std::nullopt;
+}
+
+std::optional<int64_t> PushBackOp::getStaticLength() {
+  if (auto input = getInput().getDefiningOp<ListLengthOpInterface>()) {
+    if (const auto length = input.getStaticLength()) {
+      return *length + 1;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<int64_t> RangeOp::getStaticLength() {
+  auto upper = getUpper().getDefiningOp<ConstantIntOpInterface>();
+  auto lower = getLower().getDefiningOp<ConstantIntOpInterface>();
+
+  if (upper && lower) {
+    const auto upper_val = upper.getConstantIntValue();
+    const auto lower_val = lower.getConstantIntValue();
+    if (upper_val.has_value() && lower_val.has_value()) {
+      return std::max(upper_val.value() - lower_val.value(), static_cast<int64_t>(0));
+    }
+  }
+
+  return std::nullopt;
+}
 
 //===----------------------------------------------------------------------===//
 // MapOp

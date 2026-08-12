@@ -22,8 +22,11 @@ struct ArithConstantIntModel
                                             arith::ConstantOp> {
   std::optional<int64_t>
   getConstantIntValue(Operation *operation) const {
-    // TODO: Cast operation to arith::ConstantOp and return its IntegerAttr
-    // value. arith.constant can also hold non-integer attributes.
+    if (auto constant_op = dyn_cast_or_null<arith::ConstantOp>(operation)) {
+      if (auto int_value = dyn_cast_or_null<IntegerAttr>(constant_op.getValue())) {
+        return int_value.getInt();
+      }
+    }
     return std::nullopt;
   }
 };
@@ -32,6 +35,6 @@ struct ArithConstantIntModel
 
 void mlir::list::registerListExternalModels(DialectRegistry &registry) {
   registry.addExtension(+[](MLIRContext *context, arith::ArithDialect *) {
-    // TODO: Attach ArithConstantIntModel to arith::ConstantOp.
+      arith::ConstantOp::attachInterface<ArithConstantIntModel>(*context);
   });
 }
