@@ -366,9 +366,6 @@ AllocaOp::handlePromotionComplete(const MemorySlot &, Value defaultValue,
 //===----------------------------------------------------------------------===//
 
 ParseResult StoreOp::parse(OpAsmParser &parser, OperationState &result) {
-  // Uncomment and adapt to your design.
-
-  /*
   OpAsmParser::UnresolvedOperand value;
   OpAsmParser::UnresolvedOperand ref;
   Type type;
@@ -387,44 +384,80 @@ ParseResult StoreOp::parse(OpAsmParser &parser, OperationState &result) {
       parser.resolveOperand(ref, refType, result.operands))
     return failure();
   return success();
-  */
-  assert(0 && "unimplemented");
 }
 
 void StoreOp::print(OpAsmPrinter &printer) {
-  // Uncomment and adapt to your design.
-
-  /*
   printer << ' ' << getValue() << ", " << getRef();
   printer.printOptionalAttrDict((*this)->getAttrs());
   printer << " : " << getRef().getType();
-  */
-  assert(0 && "unimplemented");
 }
 
-LogicalResult StoreOp::verify() { assert(0 && "unimplemented"); }
+LogicalResult StoreOp::verify() {
+  if ( getValue().getType() == getRef().getType().getElementType()) {
+    return success();
+  }
+  return emitOpError("expects the stored value type to match the reference type");
+}
 
-bool StoreOp::loadsFrom(const MemorySlot &) { assert(0 && "unimplemented"); }
+bool StoreOp::loadsFrom(const MemorySlot &) { return false; }
 
-bool StoreOp::storesTo(const MemorySlot &slot) { assert(0 && "unimplemented"); }
+bool StoreOp::storesTo(const MemorySlot &slot) { return getRef() == slot.ptr; }
 
 Value StoreOp::getStored(const MemorySlot &, OpBuilder &, Value,
                          const DataLayout &) {
-  assert(0 && "unimplemented");
+  return getValue();
 }
 
 bool StoreOp::canUsesBeRemoved(
     const MemorySlot &slot,
     const llvm::SmallPtrSetImpl<OpOperand *> &blockingUses,
     llvm::SmallVectorImpl<OpOperand *> &, const DataLayout &) {
-  assert(0 && "unimplemented");
+  // The store is removable if:
+  //  - the reference operand is one of the "blocking" uses (i.e. the
+  //    promotion algorithm is concerned with this use of the memory slot),
+  //  - the stored value itself is not a blocking use (so nothing else
+  //    prevents the value from becoming the SSA reaching definition),
+  //  - the reference matches the MemorySlot being promoted, and
+  //  - the types line up: the value written must match the slot element type.
+  //
+  // ASCII diagram (before -> after):
+  //   [reachingDef_old]
+  //        |
+  //     store v_new, %ptr   <-- this op
+  //        |
+  //     memory[%ptr] := v_new
+  //
+  // Promotion interprets this store as a new SSA definition `v_new` for the
+  // slot. When the above conditions hold the store itself is not needed in
+  // the SSA world and can be deleted; the driver will use `getStored()` to
+  // obtain `v_new` and make it the new reaching definition for subsequent
+  // loads.
+  if (!blockingUses.contains(&getRefMutable()))
+    return false;
+  if (blockingUses.contains(&getValueMutable()))
+    return false;
+  if (getRef() != slot.ptr)
+    return false;
+  if (getValue().getType() != slot.elemType)
+    return false;
+  return true;
 }
 
 DeletionKind
 StoreOp::removeBlockingUses(const MemorySlot &,
                             const llvm::SmallPtrSetImpl<OpOperand *> &,
                             OpBuilder &, Value, const DataLayout &) {
-  assert(0 && "unimplemented");
+  // The store has no role in the SSA-ified form: the value it wrote will be
+  // threaded as the reaching definition by the promotion driver. The op can
+  // therefore be deleted.
+  //
+  // Before:
+  //   ...
+  //   store v_new, %ptr
+  //   ... (later loads would read v_new)
+  // After promotion:
+  //   reachingDef becomes v_new; store erased; loads use v_new directly.
+  return DeletionKind::Delete;
 }
 
 //===----------------------------------------------------------------------===//
@@ -432,9 +465,6 @@ StoreOp::removeBlockingUses(const MemorySlot &,
 //===----------------------------------------------------------------------===//
 
 ParseResult LoadOp::parse(OpAsmParser &parser, OperationState &result) {
-  // Uncomment and adapt to your design.
-
-  /*
   OpAsmParser::UnresolvedOperand ref;
   Type type;
   if (parser.parseOperand(ref) ||
@@ -449,43 +479,63 @@ ParseResult LoadOp::parse(OpAsmParser &parser, OperationState &result) {
 
   result.addTypes(refType.getElementType());
   return parser.resolveOperand(ref, refType, result.operands);
-  */
-  assert(0 && "unimplemented");
 }
 
 void LoadOp::print(OpAsmPrinter &printer) {
-  // Uncomment and adapt to your design.
-
-  /*
   printer << ' ' << getRef();
   printer.printOptionalAttrDict((*this)->getAttrs());
   printer << " : " << getRef().getType();
-  */
-  assert(0 && "unimplemented");
 }
 
-LogicalResult LoadOp::verify() { assert(0 && "unimplemented"); }
+LogicalResult LoadOp::verify() {
+  if (getValue().getType() == getRef().getType().getElementType()) {
+    return success();
+  }
 
-bool LoadOp::loadsFrom(const MemorySlot &slot) { assert(0 && "unimplemented"); }
+  return emitOpError("expects the loaded value type to match the reference type");
+}
 
-bool LoadOp::storesTo(const MemorySlot &) { assert(0 && "unimplemented"); }
+bool LoadOp::loadsFrom(const MemorySlot &slot) { return getRef() == slot.ptr; }
+
+bool LoadOp::storesTo(const MemorySlot &) { return false; }
 
 Value LoadOp::getStored(const MemorySlot &, OpBuilder &, Value,
                         const DataLayout &) {
-  assert(0 && "unimplemented");
+  llvm_unreachable("getStored should not be called on LoadOp");
 }
 
 bool LoadOp::canUsesBeRemoved(
     const MemorySlot &slot,
     const llvm::SmallPtrSetImpl<OpOperand *> &blockingUses,
     llvm::SmallVectorImpl<OpOperand *> &, const DataLayout &) {
-  assert(0 && "unimplemented");
+  // A load can be removed when:
+  //  - the reference operand is in the set of blocking uses the driver cares
+  //    about,
+  //  - the reference matches the MemorySlot being promoted, and
+  //  - the load's result type matches the slot element type.
+  //
+  // In that case the promotion driver will replace the load's SSA result
+  // with the computed `reachingDefinition` (see removeBlockingUses), so
+  // the load op itself can be deleted.
+  //
+  // Diagram (before -> after):
+  //   load %ptr -> v_load    ; v_load used by users
+  // Promotion:
+  //   replace v_load with reachingDefinition
+  if (!blockingUses.contains(&getRefMutable()))
+    return false;
+  if (getRef() != slot.ptr)
+    return false;
+  if (getValue().getType() != slot.elemType)
+    return false;
+  return true;
 }
 
 DeletionKind LoadOp::removeBlockingUses(
     const MemorySlot &, const llvm::SmallPtrSetImpl<OpOperand *> &, OpBuilder &,
     Value reachingDefinition, const DataLayout &) {
-  assert(0 && "unimplemented");
+  getValue().replaceAllUsesWith(reachingDefinition);
+  return DeletionKind::Delete;
 }
 
 //===----------------------------------------------------------------------===//

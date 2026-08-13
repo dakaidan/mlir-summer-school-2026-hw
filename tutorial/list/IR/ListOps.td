@@ -432,12 +432,13 @@ def List_AllocaOp : List_Op<"alloca", [
     ```
   }];
 
-  // let results = ...;
+  let results = (outs List_RefType:$ref);
 
-  // let assemblyFormat = ...;
+  let assemblyFormat = "attr-dict `:` qualified(type($ref))";
 }
 
 def List_StoreOp : List_Op<"store", [
+//    List_ItemTypeMatchesElementType<"ref", "value">,
     DeclareOpInterfaceMethods<PromotableMemOpInterface>]> {
   let summary = "store a value through a mutable reference";
   let description = [{
@@ -451,13 +452,14 @@ def List_StoreOp : List_Op<"store", [
     ```
   }];
 
-  // let arguments = ...;
+  let arguments = (ins AnyTypeOf<[AnyInteger, List_RefType]>:$value, List_RefType:$ref);
 
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
 }
 
 def List_LoadOp : List_Op<"load", [
+//    List_ItemTypeMatchesElementType<"ref", "result">,
     DeclareOpInterfaceMethods<PromotableMemOpInterface>]> {
   let summary = "load a value through a mutable reference";
   let description = [{
@@ -470,8 +472,8 @@ def List_LoadOp : List_Op<"load", [
     ```
   }];
 
-  // let arguments = ...;
-  // let results = ...;
+  let arguments = (ins List_RefType:$ref);
+  let results = (outs AnyTypeOf<[AnyInteger, List_ListType]>:$value);
 
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
