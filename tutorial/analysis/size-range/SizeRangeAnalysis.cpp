@@ -30,8 +30,17 @@ uint64_t SizeRangeValue::getExactValue() const {
 
 SizeRangeValue SizeRangeValue::join(const SizeRangeValue &lhs,
                                     const SizeRangeValue &rhs) {
-  // EXERCISE: complete here
-  return SizeRangeValue::getUnknown();
+  if (lhs.isUninitialized())
+    return rhs;
+  if (rhs.isUninitialized())
+    return lhs;
+
+  std::optional<uint64_t> joinedUpper;
+  if (lhs.getUpper() && rhs.getUpper())
+    joinedUpper = std::max(*lhs.getUpper(), *rhs.getUpper());
+
+  return getRange(std::min(lhs.getLower(), rhs.getLower()),
+                  joinedUpper);
 }
 
 void SizeRangeValue::print(llvm::raw_ostream &os) const {
@@ -76,7 +85,7 @@ void SizeRangeAnalysis::set(SizeRangeLattice *lattice,
 }
 
 void SizeRangeAnalysis::setToEntryState(SizeRangeLattice *lattice) {
-  // EXERCISE: complete here
+  set(lattice, SizeRangeValue::getUninitialized());
 }
 
 LogicalResult
@@ -88,21 +97,41 @@ SizeRangeAnalysis::visitOperation(Operation *op,
     return success();
   }
 
-  if (isa<list::PushBackOp>(op)) {
-    // EXERCISE: complete here
-  }
+  if (isa<list::PushBackOp>(op) || isa<list::PushFrontOp>(op)) {
+    const SizeRangeValue &input = operands[0]->getValue();
+    const uint64_t lower = llvm::SaturatingAdd(input.getLower(), uint64_t{1});
+    std::optional<uint64_t> upper = input.getUpper();
+    if (upper)
+      upper = llvm::SaturatingAdd(*upper, uint64_t{1});
 
-  if (isa<list::PushFrontOp>(op)) {
-    // EXERCISE: complete here
+    set(results.front(), SizeRangeValue::getRange(
+                           lower, upper));
+    return success();
   }
 
   if (isa<list::PopFrontOp>(op)) {
-    // EXERCISE: complete here
+    const SizeRangeValue &input = operands[0]->getValue();
+    const uint64_t lower = input.getLower() > 0 ? input.getLower() - 1 : 0;
+    std::optional<uint64_t> upper = input.getUpper();
+    if (upper)
+      upper = *upper > 0 ? *upper - 1 : 0;
+
+    set(results.front(), SizeRangeValue::getRange(
+                           lower, upper));
+    return success();
   }
 
   if (isa<list::ConcatOp>(op)) {
-    // EXERCISE: complete here.
-    // This exercise is a bit harder than the others.
+    const SizeRangeValue &lhs = operands[0]->getValue();
+    const SizeRangeValue &rhs = operands[1]->getValue();
+
+    const uint64_t lower = llvm::SaturatingAdd(lhs.getLower(), rhs.getLower());
+    std::optional<uint64_t> upper;
+    if (lhs.getUpper() && rhs.getUpper())
+      upper = llvm::SaturatingAdd(*lhs.getUpper(), *rhs.getUpper());
+
+    set(results.front(), SizeRangeValue::getRange(lower, upper));
+    return success();
   }
 
   // Unknown producers, including region arguments, may hold a list of any
