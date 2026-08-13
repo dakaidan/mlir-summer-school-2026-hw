@@ -48,29 +48,23 @@ void FromElementsOp::inferResultRanges(ArrayRef<ConstantIntRanges> argRanges,
 
 void PeekFrontOp::inferResultRanges(ArrayRef<ConstantIntRanges> argRanges,
                                     SetIntRangeFn setResultRanges) {
-  // EXERCISE 1: Change this line
-  ConstantIntRanges range = ConstantIntRanges::maxRange(
-      ConstantIntRanges::getStorageBitwidth(getResult().getType()));
-
+  const ConstantIntRanges& range = argRanges.front();
   setResultRanges(getItem(), range);
 }
 
 void PopFrontOp::inferResultRanges(ArrayRef<ConstantIntRanges> argRanges,
                                    SetIntRangeFn setResultRanges) {
-  // EXERCISE 1: Change this line
-  ConstantIntRanges range = ConstantIntRanges::maxRange(
-      ConstantIntRanges::getStorageBitwidth(
-          getResult().getType().getElementType()));
-
+  const ConstantIntRanges& range = argRanges.front();
   setResultRanges(getResult(), range);
 }
 
 void PushFrontOp::inferResultRanges(ArrayRef<ConstantIntRanges> argRanges,
                                     SetIntRangeFn setResultRanges) {
-  // EXERCISE 1: Change this line
   ConstantIntRanges range = ConstantIntRanges::maxRange(
       ConstantIntRanges::getStorageBitwidth(
           getResult().getType().getElementType()));
+
+  range = argRanges[0].rangeUnion(argRanges[1]);
 
   setResultRanges(getResult(), range);
 }
@@ -81,7 +75,6 @@ void PushFrontOp::inferResultRanges(ArrayRef<ConstantIntRanges> argRanges,
 
 void LengthOp::inferResultRanges(ArrayRef<ConstantIntRanges>,
                                  SetIntRangeFn setResultRanges) {
-  // EXERCISE 1: Change this line
   ConstantIntRanges range = ConstantIntRanges::maxRange(
       ConstantIntRanges::getStorageBitwidth(getResult().getType()));
 
